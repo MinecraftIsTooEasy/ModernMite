@@ -11,6 +11,7 @@ import net.minecraft.EntityClientPlayerMP;
 import net.minecraft.EntityPlayer;
 import net.minecraft.GameSettings;
 import net.minecraft.GuiChat;
+import net.minecraft.GuiGameOver;
 import net.minecraft.GuiScreen;
 import net.minecraft.INetworkManager;
 import net.minecraft.Minecraft;
@@ -18,6 +19,7 @@ import net.minecraft.NetClientHandler;
 import net.minecraft.PlayerControllerMP;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Slice;
@@ -70,14 +72,20 @@ public abstract class MinecraftMixin {
         NativeUtils.activeOrInactive(InputMethodHandler.getInstance().shouldActive(screen));
     }
 
+    @Unique
+    private boolean modernmite$useVanillaChat() {
+        // MITE's chat overlay keeps the death screen active for respawn countdowns.
+        return ModernMiteConfig.VanillaChat.getBooleanValue() && !(this.currentScreen instanceof GuiGameOver);
+    }
+
     @WrapOperation(method = "runTick", at = @At(value = "INVOKE", target = "Lorg/lwjgl/input/Keyboard;isKeyDown(I)Z"), slice = @Slice(from = @At(value = "FIELD", target = "Lnet/minecraft/GameSettings;keyBindChat:Lnet/minecraft/KeyBinding;"), to = @At(value = "INVOKE", target = "Lnet/minecraft/PlayerControllerMP;inAutoUseMode()Z", ordinal = 0)), require = 2, allow = 2)
     private boolean useLegacyChatOpening(int keyCode, Operation<Boolean> original) {
-        return !ModernMiteConfig.VanillaChat.getBooleanValue() && original.call(keyCode);
+        return !this.modernmite$useVanillaChat() && original.call(keyCode);
     }
 
     @Inject(method = "runTick", at = @At(value = "FIELD", target = "Lnet/minecraft/PlayerControllerMP;curBlockDamageMP:F", ordinal = 0), slice = @Slice(from = @At(value = "INVOKE", target = "Lorg/lwjgl/input/Keyboard;next()Z")))
     private void openChatAfterKeyboardInput(CallbackInfo ci) {
-        if (!ModernMiteConfig.VanillaChat.getBooleanValue() || this.thePlayer == null || this.currentScreen != null) return;
+        if (!this.modernmite$useVanillaChat() || this.thePlayer == null || this.currentScreen != null) return;
 
         // Consume opening keys after keyboard dispatch, as in vanilla handleKeybinds.
         boolean canOpenChat = this.gameSettings.chatVisibility != 2 && !GuiScreen.isCtrlKeyDown();
@@ -93,13 +101,13 @@ public abstract class MinecraftMixin {
 
     @Inject(method = "openChat", at = @At("TAIL"))
     private void active(GuiChat chatScreen, CallbackInfo ci) {
-        if (ModernMiteConfig.VanillaChat.getBooleanValue()) return;
+        if (this.modernmite$useVanillaChat()) return;
         NativeUtils.activeOrInactive(!(chatScreen.defaultInputFieldText.startsWith("/") && !ModernMiteConfig.SlashIM.getBooleanValue()));
     }
 
     @Inject(method = "closeImposedChat", at = @At("HEAD"))
     private void inactive(CallbackInfo ci) {
-        if (ModernMiteConfig.VanillaChat.getBooleanValue()) return;
+        if (this.modernmite$useVanillaChat()) return;
         NativeUtils.inactive("");
     }
 
